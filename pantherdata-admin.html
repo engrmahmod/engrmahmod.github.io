@@ -337,13 +337,13 @@ footer b{color:var(--txt)}
       <p class="note" style="margin-top:12px"><a onclick="backToAdminKey()" style="cursor:pointer">← Use a different key</a></p>
     </div>
     <div id="ap-staff-step">
-      <div class="field"><label>Staff email</label><input id="ap-staff-email" type="email" placeholder="pantherdata1@gmail.com"></div>
+      <div class="field"><label>Staff email</label><input id="ap-staff-email" type="email" placeholder="name@example.com"></div>
       <button class="btn" id="ap-staff-btn" onclick="doStaffLogin()">Enter Admin</button>
     </div>
     <p class="note" id="ap-staff-link" style="margin-top:14px"><a onclick="showKeyLogin()" style="cursor:pointer">Main admin sign-in →</a></p>
     <p class="note" id="ap-key-note" style="display:none; margin-top:14px">Admin sign-in needs your key plus a code emailed to the admin inbox. One key alone opens nothing. If this box is unticked, your session is kept only until you close this tab.</p>
     <p class="note" id="ap-back-link" style="display:none; margin-top:12px"><a onclick="showStaffLogin()" style="cursor:pointer">← Back to email sign-in</a></p>
-    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-11-27b</p>
+    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-11-27c</p>
   </div>
 </div>
 
@@ -525,7 +525,7 @@ footer b{color:var(--txt)}
     </div>
     <div class="card" id="staff-card"><h3>👥 Staff access</h3>
       <p class="note">Staff sign in with email only — they never get the admin key. Add an email here and that person can sign in with just that email.</p>
-      <div class="field"><label>Staff email</label><input id="st-email" type="email" placeholder="pantherdata1@gmail.com"></div>
+      <div class="field"><label>Staff email</label><input id="st-email" type="email" placeholder="name@example.com"></div>
       <button class="btn sm" onclick="addStaff()">➕ Add staff</button>
       <div class="tres" id="st-res"></div>
       <div id="st-list" style="margin-top:10px"><span class="note">Loading…</span></div>
