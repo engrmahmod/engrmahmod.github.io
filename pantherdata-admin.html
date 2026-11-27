@@ -326,24 +326,24 @@ footer b{color:var(--txt)}
   <div class="login-card">
     <div class="logo">PANTHER<span>DATA</span></div>
     <p class="sub">Admin Control Panel</p>
-    <div class="field"><label>Backend URL</label><input id="ap-base" placeholder="https://sweetvtu-backend.onrender.com"></div>
-    <div class="field" id="ap-key-field"><label>Admin Key</label><div class="inwrap"><input id="ap-pass" type="password" placeholder="••••••••"><button class="eye" onclick="var i=$('ap-pass'); i.type=i.type==='password'?'text':'password'">👁️</button></div></div>
-    <label id="ap-remember-row" style="display:flex; gap:8px; align-items:center; font-size:.85rem; color:var(--muted); margin:4px 0 12px"><input type="checkbox" id="ap-remember" checked> Keep me signed in on this device</label>
+    <div class="field" id="ap-base-field" style="display:none"><label>Backend URL</label><input id="ap-base" placeholder="https://sweetvtu-backend.onrender.com"></div>
+    <div class="field" id="ap-key-field" style="display:none"><label>Admin Key</label><div class="inwrap"><input id="ap-pass" type="password" placeholder="••••••••"><button class="eye" onclick="var i=$('ap-pass'); i.type=i.type==='password'?'text':'password'">👁️</button></div></div>
+    <label id="ap-remember-row" style="display:none; gap:8px; align-items:center; font-size:.85rem; color:var(--muted); margin:4px 0 12px"><input type="checkbox" id="ap-remember" checked> Keep me signed in on this device</label>
     <div class="err" id="ap-err"></div>
-    <button class="btn" id="ap-btn" onclick="doAdminLogin()">Sign In</button>
+    <button class="btn" id="ap-btn" style="display:none" onclick="doAdminLogin()">Sign In</button>
     <div id="ap-code-step" style="display:none">
       <div class="field"><label>Sign-in code</label><input id="ap-code" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="text-align:center;font-size:1.2rem;letter-spacing:.35em"></div>
       <button class="btn" id="ap-code-btn" onclick="doAdminVerifyCode()">Verify Code</button>
       <p class="note" style="margin-top:12px"><a onclick="backToAdminKey()" style="cursor:pointer">← Use a different key</a></p>
     </div>
-    <div id="ap-staff-step" style="display:none">
+    <div id="ap-staff-step">
       <div class="field"><label>Staff email</label><input id="ap-staff-email" type="email" placeholder="pantherdata1@gmail.com"></div>
       <button class="btn" id="ap-staff-btn" onclick="doStaffLogin()">Enter Admin</button>
-      <p class="note" style="margin-top:12px"><a onclick="showKeyLogin()" style="cursor:pointer">← Back to admin key sign-in</a></p>
     </div>
-    <p class="note" id="ap-staff-link" style="margin-top:14px"><a onclick="showStaffLogin()" style="cursor:pointer">Sign in with email instead →</a></p>
-    <p class="note" style="margin-top:14px">Admin sign-in needs your key plus a code emailed to the admin inbox. One key alone opens nothing. If this box is unticked, your session is kept only until you close this tab.</p>
-    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-11-27a</p>
+    <p class="note" id="ap-staff-link" style="margin-top:14px"><a onclick="showKeyLogin()" style="cursor:pointer">Main admin sign-in →</a></p>
+    <p class="note" id="ap-key-note" style="display:none; margin-top:14px">Admin sign-in needs your key plus a code emailed to the admin inbox. One key alone opens nothing. If this box is unticked, your session is kept only until you close this tab.</p>
+    <p class="note" id="ap-back-link" style="display:none; margin-top:12px"><a onclick="showStaffLogin()" style="cursor:pointer">← Back to email sign-in</a></p>
+    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-11-27b</p>
   </div>
 </div>
 
@@ -723,15 +723,16 @@ async function doAdminVerifyCode(){
 }
 /* ---------- staff sign-in (email only, no key) ---------- */
 function showStaffLogin(){
-  $('ap-key-field').style.display='none'; $('ap-remember-row').style.display='none';
+  $('ap-base-field').style.display='none'; $('ap-key-field').style.display='none'; $('ap-remember-row').style.display='none';
   $('ap-btn').style.display='none'; $('ap-code-step').style.display='none';
-  $('ap-staff-link').style.display='none'; $('ap-err').textContent='';
-  $('ap-staff-step').style.display='block'; $('ap-staff-email').focus();
+  $('ap-key-note').style.display='none'; $('ap-back-link').style.display='none'; $('ap-err').textContent='';
+  $('ap-staff-link').style.display='block'; $('ap-staff-step').style.display='block'; $('ap-staff-email').focus();
 }
 function showKeyLogin(){
-  $('ap-staff-step').style.display='none';
+  $('ap-staff-step').style.display='none'; $('ap-staff-link').style.display='none';
+  $('ap-base-field').style.display='block';
   $('ap-key-field').style.display='block'; $('ap-remember-row').style.display='flex';
-  $('ap-btn').style.display='block'; $('ap-staff-link').style.display='block'; $('ap-err').textContent='';
+  $('ap-btn').style.display='block'; $('ap-key-note').style.display='block'; $('ap-back-link').style.display='block'; $('ap-err').textContent='';
 }
 async function doStaffLogin(){
   const base = $('ap-base').value.trim().replace(/\/+$/,'') || DEFAULT_BASE;
@@ -748,7 +749,7 @@ async function doStaffLogin(){
     /* Staff sessions last 12 hours on the server, so they are kept
        only until this tab closes. */
     try{ sessionStorage.setItem('sv_admin', JSON.stringify({base:ABASE, session:ASESS, staff:true})); localStorage.removeItem('sv_admin'); }catch(e){}
-    showKeyLogin();
+    showStaffLogin();
     $('a-login').style.display='none'; $('a-panel').style.display='block';
     applyStaffNav(); renderAll();
   }catch(e){ btn.disabled = false; btn.textContent='Enter Admin'; err.textContent=e.message; }
@@ -785,7 +786,7 @@ function doAdminLogout(){
   if(base && sess){ fetch(base + (wasStaff ? '/api/staff/logout' : '/api/admin/logout'), {method:'POST', headers:{'X-Admin-Session':sess}}).catch(()=>{}); }
   $('a-panel').style.display='none'; $('lock-screen').classList.remove('show'); $('a-restoring').classList.remove('show'); $('a-login').style.display='flex';
   $('ap-code-step').style.display='none'; $('ap-staff-step').style.display='none';
-  applyStaffNav(); showKeyLogin();
+  applyStaffNav(); showStaffLogin();
 }
 /* Session check with retries: the free backend sleeps after ~15 min idle
    and the first request while it wakes fails. A transport failure or a
