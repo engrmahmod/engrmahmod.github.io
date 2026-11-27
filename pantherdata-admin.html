@@ -338,17 +338,12 @@ footer b{color:var(--txt)}
     </div>
     <div id="ap-staff-step" style="display:none">
       <div class="field"><label>Staff email</label><input id="ap-staff-email" type="email" placeholder="pantherdata1@gmail.com"></div>
-      <button class="btn" id="ap-staff-btn" onclick="doStaffRequestCode()">Send Code</button>
+      <button class="btn" id="ap-staff-btn" onclick="doStaffLogin()">Enter Admin</button>
       <p class="note" style="margin-top:12px"><a onclick="showKeyLogin()" style="cursor:pointer">← Back to admin key sign-in</a></p>
-    </div>
-    <div id="ap-staff-code-step" style="display:none">
-      <div class="field"><label>Sign-in code</label><input id="ap-staff-code" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="text-align:center;font-size:1.2rem;letter-spacing:.35em"></div>
-      <button class="btn" id="ap-staff-code-btn" onclick="doStaffVerifyCode()">Verify Code</button>
-      <p class="note" style="margin-top:12px"><a onclick="showStaffLogin()" style="cursor:pointer">← Use a different email</a></p>
     </div>
     <p class="note" id="ap-staff-link" style="margin-top:14px"><a onclick="showStaffLogin()" style="cursor:pointer">Sign in with email instead →</a></p>
     <p class="note" style="margin-top:14px">Admin sign-in needs your key plus a code emailed to the admin inbox. One key alone opens nothing. If this box is unticked, your session is kept only until you close this tab.</p>
-    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-11-09p</p>
+    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-11-27a</p>
   </div>
 </div>
 
@@ -518,7 +513,7 @@ footer b{color:var(--txt)}
       <div class="rowline"><span class="k">Permission level</span><b>Full access — one admin key</b></div>
       <div class="rowline"><span class="k">Where the key lives</span><b>Render settings only — never in this page</b></div>
       <div class="rowline"><span class="k">Screen lock</span><b>After 15 minutes idle</b></div>
-      <p class="note">Main admin (you): key + emailed code, full access including settings and backups. Staff: email + code only, full access except settings, connection tests, staff management and backups — and secret API values are never shown to them. Keep the key private.</p>
+      <p class="note">Main admin (you): key + emailed code, full access including settings and backups. Staff sign in with email only, full access except settings, connection tests, staff management and backups — and secret API values are never shown to them. Keep the key private.</p>
     </div>
     <div class="card" id="wp-card"><h3>🔐 Wallet PIN</h3>
       <p class="note">Every wallet adjustment (credit, debit or bonus) asks for this 4-digit PIN. Only the main admin can set or change it. Until a PIN is set, adjustments work without one.</p>
@@ -529,7 +524,7 @@ footer b{color:var(--txt)}
       <div class="tres" id="wp-res"></div>
     </div>
     <div class="card" id="staff-card"><h3>👥 Staff access</h3>
-      <p class="note">Staff sign in with email + code only — they never get the admin key. Add an email here and that person can sign in with a code sent to it.</p>
+      <p class="note">Staff sign in with email only — they never get the admin key. Add an email here and that person can sign in with just that email.</p>
       <div class="field"><label>Staff email</label><input id="st-email" type="email" placeholder="pantherdata1@gmail.com"></div>
       <button class="btn sm" onclick="addStaff()">➕ Add staff</button>
       <div class="tres" id="st-res"></div>
@@ -608,7 +603,7 @@ footer b{color:var(--txt)}
 </div></div>
 <script>
 /* Panther Data admin v2 — talks to the backend. Main admin: key + code.
-   Staff: email + code, full access except settings, tests, staff
+   Staff: email only, full access except settings, tests, staff
    management and backups; secret values never shown to staff.
    Buying provider: whichever provider is active (Bilal or LegitDataWay). Funding: Xpouch. Codes: email. */
 const DEFAULT_BASE = 'https://sweetvtu-backend.onrender.com';
@@ -726,54 +721,37 @@ async function doAdminVerifyCode(){
     btn.disabled = false; btn.textContent='Verify Code'; err.textContent=e.message;
   }
 }
-/* ---------- staff sign-in (email + code, no key) ---------- */
+/* ---------- staff sign-in (email only, no key) ---------- */
 function showStaffLogin(){
   $('ap-key-field').style.display='none'; $('ap-remember-row').style.display='none';
   $('ap-btn').style.display='none'; $('ap-code-step').style.display='none';
   $('ap-staff-link').style.display='none'; $('ap-err').textContent='';
-  $('ap-staff-code-step').style.display='none';
   $('ap-staff-step').style.display='block'; $('ap-staff-email').focus();
 }
 function showKeyLogin(){
-  $('ap-staff-step').style.display='none'; $('ap-staff-code-step').style.display='none';
+  $('ap-staff-step').style.display='none';
   $('ap-key-field').style.display='block'; $('ap-remember-row').style.display='flex';
   $('ap-btn').style.display='block'; $('ap-staff-link').style.display='block'; $('ap-err').textContent='';
 }
-async function doStaffRequestCode(){
+async function doStaffLogin(){
   const base = $('ap-base').value.trim().replace(/\/+$/,'') || DEFAULT_BASE;
   const email = $('ap-staff-email').value.trim().toLowerCase();
   const err = $('ap-err'), btn = $('ap-staff-btn');
   if(!email || !email.includes('@')){ err.textContent='Enter a valid staff email.'; return; }
   err.textContent=''; btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
   try{
-    const r = await fetch(base + '/api/staff/request-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email})});
+    const r = await fetch(base + '/api/staff/login', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email})});
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
-    PEND_BASE = base; PEND_STAFF_EMAIL = email;
-    if(!j.email_sent) err.textContent='Code requested, but the email could not be sent. Try again.';
-    btn.disabled = false; btn.textContent='Send Code';
-    $('ap-staff-step').style.display='none'; $('ap-staff-code-step').style.display='block';
-    $('ap-staff-code').value=''; $('ap-staff-code').focus();
-  }catch(e){ btn.disabled = false; btn.textContent='Send Code'; err.textContent=e.message; }
-}
-async function doStaffVerifyCode(){
-  const code = $('ap-staff-code').value.trim();
-  const err = $('ap-err'), btn = $('ap-staff-code-btn');
-  if(!/^\d{6}$/.test(code)){ err.textContent='Enter the 6-digit code from your email.'; return; }
-  err.textContent=''; btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
-  try{
-    const r = await fetch(PEND_BASE + '/api/staff/verify-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email: PEND_STAFF_EMAIL, code})});
-    const j = await r.json().catch(()=>({}));
-    if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
-    ABASE=PEND_BASE; ASESS=j.staff_session; IS_STAFF=true; PEND_BASE=''; PEND_STAFF_EMAIL='';
-    $('ap-staff-email').value=''; $('ap-staff-code').value='';
+    ABASE=base; ASESS=j.staff_session; IS_STAFF=true;
+    $('ap-staff-email').value='';
     /* Staff sessions last 12 hours on the server, so they are kept
        only until this tab closes. */
     try{ sessionStorage.setItem('sv_admin', JSON.stringify({base:ABASE, session:ASESS, staff:true})); localStorage.removeItem('sv_admin'); }catch(e){}
-    $('ap-staff-code-step').style.display='none'; showKeyLogin();
+    showKeyLogin();
     $('a-login').style.display='none'; $('a-panel').style.display='block';
     applyStaffNav(); renderAll();
-  }catch(e){ btn.disabled = false; btn.textContent='Verify Code'; err.textContent=e.message; }
+  }catch(e){ btn.disabled = false; btn.textContent='Enter Admin'; err.textContent=e.message; }
 }
 function applyStaffNav(){
   const hide = IS_STAFF;
@@ -806,7 +784,7 @@ function doAdminLogout(){
   try{ localStorage.removeItem('sv_admin'); sessionStorage.removeItem('sv_admin'); }catch(e){}
   if(base && sess){ fetch(base + (wasStaff ? '/api/staff/logout' : '/api/admin/logout'), {method:'POST', headers:{'X-Admin-Session':sess}}).catch(()=>{}); }
   $('a-panel').style.display='none'; $('lock-screen').classList.remove('show'); $('a-restoring').classList.remove('show'); $('a-login').style.display='flex';
-  $('ap-code-step').style.display='none'; $('ap-staff-step').style.display='none'; $('ap-staff-code-step').style.display='none';
+  $('ap-code-step').style.display='none'; $('ap-staff-step').style.display='none';
   applyStaffNav(); showKeyLogin();
 }
 /* Session check with retries: the free backend sleeps after ~15 min idle
