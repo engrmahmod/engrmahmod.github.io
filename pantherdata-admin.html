@@ -340,10 +340,15 @@ footer b{color:var(--txt)}
       <div class="field"><label>Staff email</label><input id="ap-staff-email" type="email" placeholder="name@example.com"></div>
       <button class="btn" id="ap-staff-btn" onclick="doStaffLogin()">Enter Admin</button>
     </div>
+    <div id="ap-staff-code-step" style="display:none">
+      <div class="field"><label>Sign-in code</label><input id="ap-staff-code" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="text-align:center;font-size:1.2rem;letter-spacing:.35em"></div>
+      <button class="btn" id="ap-staff-code-btn" onclick="doStaffVerifyCode()">Verify Code</button>
+      <p class="note" style="margin-top:12px"><a onclick="resendStaffCode()" style="cursor:pointer">Resend code</a> &nbsp;·&nbsp; <a onclick="backToStaffEmail()" style="cursor:pointer">← Use a different email</a></p>
+    </div>
     <p class="note" id="ap-staff-link" style="margin-top:14px"><a onclick="showKeyLogin()" style="cursor:pointer">Main admin sign-in →</a></p>
     <p class="note" id="ap-key-note" style="display:none; margin-top:14px">Admin sign-in needs your key plus a code emailed to the admin inbox. One key alone opens nothing. If this box is unticked, your session is kept only until you close this tab.</p>
     <p class="note" id="ap-back-link" style="display:none; margin-top:12px"><a onclick="showStaffLogin()" style="cursor:pointer">← Back to email sign-in</a></p>
-    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-11-27c</p>
+    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-12-02a</p>
   </div>
 </div>
 
@@ -612,7 +617,7 @@ const naira = n => '₦'+Number(n||0).toLocaleString('en-NG');
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtDate = d => { if(!d) return '—'; const x = new Date(d); if(isNaN(x)) return esc(String(d).slice(0,16)); return x.toLocaleString('en-NG',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}); };
 let ABASE = '', AKEY = '', ASESS = '', REMEMBER = true, PEND_BASE = '', PEND_KEY = '';
-let IS_STAFF = false, PEND_STAFF_EMAIL = '';
+let IS_STAFF = false, PEND_STAFF_EMAIL = '', PEND_STAFF_BASE = '';
 let USERS = [], TXS = [], SETCACHE = [], CONNSTAT = {};
 let BLPLANS = [], ANNS = [], LOGS = [];
 let CUR_USER = null, CUR_TX = null, WALLET_USER = null, WALLET_ACTION = 'add';
@@ -724,12 +729,12 @@ async function doAdminVerifyCode(){
 /* ---------- staff sign-in (email only, no key) ---------- */
 function showStaffLogin(){
   $('ap-base-field').style.display='none'; $('ap-key-field').style.display='none'; $('ap-remember-row').style.display='none';
-  $('ap-btn').style.display='none'; $('ap-code-step').style.display='none';
+  $('ap-btn').style.display='none'; $('ap-code-step').style.display='none'; $('ap-staff-code-step').style.display='none';
   $('ap-key-note').style.display='none'; $('ap-back-link').style.display='none'; $('ap-err').textContent='';
   $('ap-staff-link').style.display='block'; $('ap-staff-step').style.display='block'; $('ap-staff-email').focus();
 }
 function showKeyLogin(){
-  $('ap-staff-step').style.display='none'; $('ap-staff-link').style.display='none';
+  $('ap-staff-step').style.display='none'; $('ap-staff-link').style.display='none'; $('ap-staff-code-step').style.display='none';
   $('ap-base-field').style.display='block';
   $('ap-key-field').style.display='block'; $('ap-remember-row').style.display='flex';
   $('ap-btn').style.display='block'; $('ap-key-note').style.display='block'; $('ap-back-link').style.display='block'; $('ap-err').textContent='';
@@ -741,18 +746,54 @@ async function doStaffLogin(){
   if(!email || !email.includes('@')){ err.textContent='Enter a valid staff email.'; return; }
   err.textContent=''; btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
   try{
-    const r = await fetch(base + '/api/staff/login', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email})});
+    const r = await fetch(base + '/api/staff/request-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email})});
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
-    ABASE=base; ASESS=j.staff_session; IS_STAFF=true;
-    $('ap-staff-email').value='';
+    PEND_STAFF_EMAIL = email; PEND_STAFF_BASE = base;
+    $('ap-staff-step').style.display='none'; $('ap-staff-link').style.display='none';
+    $('ap-staff-code-step').style.display='block';
+    $('ap-staff-code').value=''; $('ap-staff-code').focus();
+    err.textContent=''; btn.disabled = false; btn.textContent='Enter Admin';
+  }catch(e){ btn.disabled = false; btn.textContent='Enter Admin'; err.textContent=e.message; }
+}
+function backToStaffEmail(){
+  PEND_STAFF_EMAIL=''; PEND_STAFF_BASE='';
+  $('ap-staff-code-step').style.display='none'; $('ap-staff-code').value='';
+  $('ap-staff-step').style.display='block'; $('ap-staff-link').style.display='block';
+  $('ap-err').textContent=''; $('ap-staff-email').focus();
+}
+async function resendStaffCode(){
+  if(!PEND_STAFF_EMAIL) return;
+  const err = $('ap-err');
+  err.textContent='Sending a new code…';
+  try{
+    const r = await fetch(PEND_STAFF_BASE + '/api/staff/request-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email:PEND_STAFF_EMAIL})});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
+    err.textContent='New code sent to '+PEND_STAFF_EMAIL+'.';
+  }catch(e){ err.textContent=e.message; }
+}
+async function doStaffVerifyCode(){
+  const code = $('ap-staff-code').value.trim();
+  const err = $('ap-err'), btn = $('ap-staff-code-btn');
+  if(!/^\d{6}$/.test(code)){ err.textContent='Enter the 6-digit code from your email.'; return; }
+  err.textContent=''; btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
+  try{
+    const r = await fetch(PEND_STAFF_BASE + '/api/staff/verify-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email:PEND_STAFF_EMAIL, code})});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
+    ABASE=PEND_STAFF_BASE; ASESS=j.staff_session; IS_STAFF=true;
+    PEND_STAFF_EMAIL=''; PEND_STAFF_BASE='';
+    $('ap-staff-email').value=''; $('ap-staff-code').value='';
     /* Staff sessions last 12 hours on the server, so they are kept
        only until this tab closes. */
     try{ sessionStorage.setItem('sv_admin', JSON.stringify({base:ABASE, session:ASESS, staff:true})); localStorage.removeItem('sv_admin'); }catch(e){}
+    err.textContent=''; btn.disabled = false;
+    $('ap-staff-code-step').style.display='none';
     showStaffLogin();
     $('a-login').style.display='none'; $('a-panel').style.display='block';
     applyStaffNav(); renderAll();
-  }catch(e){ btn.disabled = false; btn.textContent='Enter Admin'; err.textContent=e.message; }
+  }catch(e){ btn.disabled = false; btn.textContent='Verify Code'; err.textContent=e.message; }
 }
 function applyStaffNav(){
   const hide = IS_STAFF;
@@ -781,11 +822,11 @@ async function removeStaff(email){
 }
 function doAdminLogout(){
   const base = ABASE, sess = ASESS, wasStaff = IS_STAFF;
-  ABASE=''; AKEY=''; ASESS=''; PEND_BASE=''; PEND_KEY=''; IS_STAFF=false; PEND_STAFF_EMAIL='';
+  ABASE=''; AKEY=''; ASESS=''; PEND_BASE=''; PEND_KEY=''; IS_STAFF=false; PEND_STAFF_EMAIL=''; PEND_STAFF_BASE='';
   try{ localStorage.removeItem('sv_admin'); sessionStorage.removeItem('sv_admin'); }catch(e){}
   if(base && sess){ fetch(base + (wasStaff ? '/api/staff/logout' : '/api/admin/logout'), {method:'POST', headers:{'X-Admin-Session':sess}}).catch(()=>{}); }
   $('a-panel').style.display='none'; $('lock-screen').classList.remove('show'); $('a-restoring').classList.remove('show'); $('a-login').style.display='flex';
-  $('ap-code-step').style.display='none'; $('ap-staff-step').style.display='none';
+  $('ap-code-step').style.display='none'; $('ap-staff-step').style.display='none'; $('ap-staff-code-step').style.display='none';
   applyStaffNav(); showStaffLogin();
 }
 /* Session check with retries: the free backend sleeps after ~15 min idle
