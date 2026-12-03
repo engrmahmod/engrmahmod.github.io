@@ -348,7 +348,7 @@ footer b{color:var(--txt)}
     <p class="note" id="ap-staff-link" style="margin-top:14px"><a onclick="showKeyLogin()" style="cursor:pointer">Main admin sign-in →</a></p>
     <p class="note" id="ap-key-note" style="display:none; margin-top:14px">Admin sign-in needs your key plus a code emailed to the admin inbox. One key alone opens nothing. If this box is unticked, your session is kept only until you close this tab.</p>
     <p class="note" id="ap-back-link" style="display:none; margin-top:12px"><a onclick="showStaffLogin()" style="cursor:pointer">← Back to email sign-in</a></p>
-    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-12-02a</p>
+    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-12-03a</p>
   </div>
 </div>
 
@@ -421,7 +421,7 @@ footer b{color:var(--txt)}
     <h2 class="vt">Users<small id="u-count"></small></h2>
     <div class="filters">
       <input class="grow" id="u-search" placeholder="🔍 Search name, username, phone or email…" oninput="renderUsers()">
-      <select id="u-verified" onchange="renderUsers()"><option value="all">All users</option><option value="yes">Verified only</option><option value="no">Unverified only</option></select>
+      <select id="u-verified" onchange="renderUsers()"><option value="all">All users</option><option value="yes">Verified only</option><option value="no">Unverified only</option><option value="blocked">Blocked only</option></select>
     </div>
     <div class="card tblwrap" id="u-table-wrap" style="padding:8px 16px"><table class="tbl"><thead><tr><th>User</th><th>Phone</th><th>Email</th><th>Wallet</th><th>Joined</th><th>Status</th><th>Actions</th></tr></thead><tbody id="u-rows"></tbody></table></div>
     <div id="u-cards"></div>
@@ -593,6 +593,7 @@ footer b{color:var(--txt)}
       <button class="uqa-btn uqa-pass" onclick="setTempPassword()"><span class="ic">🔑</span><span>Set Temp Password</span><span class="arr">›</span></button>
       <button class="uqa-btn uqa-pin" onclick="setUserPin()"><span class="ic">🔒</span><span>Set Transaction PIN</span><span class="arr">›</span></button>
       <button class="uqa-btn uqa-pin" onclick="setUserLogin2fa()"><span class="ic">✉️</span><span id="uqa-2fa-label">Sign-in Code</span><span class="arr">›</span></button>
+      <button class="uqa-btn uqa-del" onclick="toggleUserBlock()"><span class="ic">⛔</span><span id="uqa-block-label">Block User</span><span class="arr">›</span></button>
       <button class="uqa-btn uqa-del" onclick="deleteUser()"><span class="ic">🗑️</span><span>Delete User</span><span class="arr">›</span></button>
     </div>
   </div>
@@ -1080,6 +1081,7 @@ function renderUsers(){
   const list = USERS.filter(u => {
     if(vf==='yes' && !u.email_verified) return false;
     if(vf==='no' && u.email_verified) return false;
+    if(vf==='blocked' && !u.blocked) return false;
     return !q || (u.name+' '+(u.username||'')+' '+u.phone+' '+u.email).toLowerCase().includes(q);
   });
   $('u-count').textContent = USERS.length + ' registered · showing ' + list.length;
@@ -1087,14 +1089,14 @@ function renderUsers(){
     '<tr class="clickable" onclick="openUser('+u.id+')"><td><div style="display:flex; gap:10px; align-items:center"><div class="avatar" style="width:36px;height:36px;font-size:.95rem">'+esc((u.name||'?')[0].toUpperCase())+'</div><div><b>'+esc(u.name)+'</b><div style="color:var(--muted); font-size:.78rem">@'+esc(u.username||'—')+'</div></div></div></td>'+
     '<td class="mono">'+esc(u.phone)+'</td><td style="color:var(--muted)">'+esc(u.email||'')+'</td>'+
     '<td><b>'+naira(u.wallet)+'</b></td><td style="color:var(--muted)">'+esc((u.created||'').slice(0,10))+'</td>'+
-    '<td><span class="vbadge'+(u.email_verified?'':' no')+'">'+(u.email_verified?'✓ verified':'unverified')+'</span></td>'+
+    '<td><span class="vbadge'+(u.email_verified?'':' no')+'">'+(u.email_verified?'✓ verified':'unverified')+'</span>'+(u.blocked?' <span class="vbadge no">⛔ blocked</span>':'')+'</td>'+
     '<td><button class="btn sm ghost" onclick="event.stopPropagation(); openUser('+u.id+')">View</button> <button class="btn sm" onclick="event.stopPropagation(); pickWalletUser('+u.id+', true)">Wallet</button></td></tr>'
   ).join('') : '<tr><td colspan="7">No users found.</td></tr>';
   $('u-cards').innerHTML = list.length ? list.map(u=>
     '<div class="mcard" onclick="openUser('+u.id+')">'+
     '<div class="mtop"><div class="avatar" style="width:42px;height:42px">'+esc((u.name||'?')[0].toUpperCase())+'</div>'+
     '<div class="mn"><b>'+esc(u.name)+'</b><span>@'+esc(u.username||'—')+'</span></div>'+
-    '<span class="vbadge'+(u.email_verified?'':' no')+'">'+(u.email_verified?'✓ verified':'unverified')+'</span></div>'+
+    '<span class="vbadge'+(u.email_verified?'':' no')+'">'+(u.email_verified?'✓ verified':'unverified')+'</span>'+(u.blocked?' <span class="vbadge no">⛔ blocked</span>':'')+'</div>'+
     '<div class="mmeta"><span class="mono">'+esc(u.phone)+'</span><br>'+esc(u.email||'')+'<br>Joined '+esc((u.created||'').slice(0,10))+'</div>'+
     '<div class="mfoot"><b>'+naira(u.wallet)+'</b><span><button class="btn sm ghost" onclick="event.stopPropagation(); openUser('+u.id+')">View</button> <button class="btn sm" onclick="event.stopPropagation(); pickWalletUser('+u.id+', true)">Wallet</button></span></div></div>'
   ).join('') : '<div class="card">No users found.</div>';
@@ -1106,8 +1108,8 @@ async function openUser(id){
     const u = j.user; CUR_USER = u;
     $('um-name').textContent = u.name;
     $('um-user').textContent = '@'+(u.username||'—');
-    $('um-pill').className = 'u-pill' + (u.email_verified ? '' : ' no');
-    $('um-pill').textContent = u.email_verified ? '✓ Active User' : 'Unverified';
+    $('um-pill').className = 'u-pill' + (u.blocked ? ' no' : (u.email_verified ? '' : ' no'));
+    $('um-pill').textContent = u.blocked ? '⛔ Blocked' : (u.email_verified ? '✓ Active User' : 'Unverified');
     $('um-email').textContent = u.email || '—';
     $('um-phone').textContent = u.phone || '—';
     $('um-joined').textContent = 'Joined: ' + (u.created||'').slice(0,10);
@@ -1121,6 +1123,7 @@ async function openUser(id){
       $('um-bankpill').className = 'ubank-pill no'; $('um-bankpill').textContent = '⚠ Not Set';
     }
     $('uqa-2fa-label').textContent = u.login_2fa ? 'Turn Off Sign-in Code' : 'Turn On Sign-in Code';
+    $('uqa-block-label').textContent = u.blocked ? 'Unblock User' : 'Block User';
     $('umodal').classList.add('show');
   }catch(e){ alert(e.message); }
 }
@@ -1137,6 +1140,21 @@ async function setUserLogin2fa(){
   }catch(e){ alert(e.message); }
 }
 function closeUser(){ $('umodal').classList.remove('show'); CUR_USER=null; }
+async function toggleUserBlock(){
+  if(!CUR_USER) return;
+  const wantBlock = !CUR_USER.blocked;
+  if(!confirm((wantBlock ? 'BLOCK ' : 'UNBLOCK ') + CUR_USER.name + (wantBlock ? '? They will be signed out at once and will not be able to sign in or buy until you unblock them.' : '? They will be able to sign in and buy again.'))) return;
+  try{
+    const j = await aapi('/api/admin/user-block','POST',{user_id: CUR_USER.id, blocked: wantBlock});
+    if(!j.ok) return alert(j.error||'Failed.');
+    CUR_USER.blocked = j.blocked ? 1 : 0;
+    $('uqa-block-label').textContent = CUR_USER.blocked ? 'Unblock User' : 'Block User';
+    $('um-pill').className = 'u-pill' + (CUR_USER.blocked ? ' no' : (CUR_USER.email_verified ? '' : ' no'));
+    $('um-pill').textContent = CUR_USER.blocked ? '⛔ Blocked' : (CUR_USER.email_verified ? '✓ Active User' : 'Unverified');
+    alert(CUR_USER.name + (CUR_USER.blocked ? ' has been blocked.' : ' has been unblocked.'));
+    loadUsers();
+  }catch(e){ alert(e.message); }
+}
 function goWalletFromModal(){
   if(!CUR_USER) return;
   const id = CUR_USER.id; closeUser(); pickWalletUser(id, true);
