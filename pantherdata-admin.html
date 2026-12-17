@@ -348,7 +348,7 @@ footer b{color:var(--txt)}
     <p class="note" id="ap-staff-link" style="margin-top:14px"><a onclick="showKeyLogin()" style="cursor:pointer">Main admin sign-in →</a></p>
     <p class="note" id="ap-key-note" style="display:none; margin-top:14px">Admin sign-in needs your key plus a code emailed to the admin inbox. One key alone opens nothing. If this box is unticked, your session is kept only until you close this tab.</p>
     <p class="note" id="ap-back-link" style="display:none; margin-top:12px"><a onclick="showStaffLogin()" style="cursor:pointer">← Back to email sign-in</a></p>
-    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-12-03a</p>
+    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-12-17a</p>
   </div>
 </div>
 
@@ -621,6 +621,7 @@ let ABASE = '', AKEY = '', ASESS = '', REMEMBER = true, PEND_BASE = '', PEND_KEY
 let IS_STAFF = false, PEND_STAFF_EMAIL = '', PEND_STAFF_BASE = '';
 let USERS = [], TXS = [], SETCACHE = [], CONNSTAT = {};
 let BLPLANS = [], ANNS = [], LOGS = [];
+let _renderingAll = false;
 let CUR_USER = null, CUR_TX = null, WALLET_USER = null, WALLET_ACTION = 'add';
 let TX_STATUS = 'all', FAILS = 0, LAST_ACT = Date.now();
 try {
@@ -637,15 +638,39 @@ try {
 function touch(){ LAST_ACT = Date.now(); }
 document.addEventListener('click', touch); document.addEventListener('keydown', touch);
 setInterval(()=>{ if($('a-panel').style.display==='block' && Date.now()-LAST_ACT > 15*60*1000) $('lock-screen').classList.add('show'); }, 60000);
+/* Speed (2026-12-17): identical GETs that are already in flight share one
+   request, so opening the panel fetches users/transactions/settings once
+   instead of twice. The entry is dropped the moment the request settles,
+   so this is NOT a cache — every later refresh or post-action reload goes
+   to the server for fresh data, exactly as before. Writes never share. */
+const _getInFlight = {};
+let _bootUsers = null; /* /users body from the boot session check, consumed once */
 async function aapi(path, method='GET', body=null){
-  const r = await fetch(ABASE + path, {
-    method,
-    headers: {'Content-Type':'application/json', 'X-Admin-Session': ASESS},
-    body: body ? JSON.stringify(body) : null
-  });
-  const j = await r.json().catch(()=>({ok:false, error:'Server did not respond.'}));
-  if(r.status===403){ doAdminLogout(); throw new Error('Admin session expired. Sign in again.'); }
-  return j;
+  if(method==='GET' && _getInFlight[path]) return _getInFlight[path];
+  if(method==='GET' && path==='/api/admin/users' && _bootUsers){
+    /* Register it as the in-flight GET too, so every loader that asks for
+       users in this same opening shares it instead of re-fetching. */
+    const run = Promise.resolve(_bootUsers); _bootUsers = null;
+    _getInFlight[path] = run;
+    run.then(()=>{ if(_getInFlight[path]===run) delete _getInFlight[path]; });
+    return run;
+  }
+  const run = (async()=>{
+    const r = await fetch(ABASE + path, {
+      method,
+      headers: {'Content-Type':'application/json', 'X-Admin-Session': ASESS},
+      body: body ? JSON.stringify(body) : null
+    });
+    const j = await r.json().catch(()=>({ok:false, error:'Server did not respond.'}));
+    if(r.status===403){ doAdminLogout(); throw new Error('Admin session expired. Sign in again.'); }
+    return j;
+  })();
+  if(method==='GET'){
+    _getInFlight[path] = run;
+    const clear = ()=>{ if(_getInFlight[path]===run) delete _getInFlight[path]; };
+    run.then(clear, clear);
+  }
+  return run;
 }
 function toggleSide(){ $('dtabs').classList.toggle('open'); $('side-backdrop').classList.toggle('show'); }
 function closeSide(){ $('dtabs').classList.remove('open'); $('side-backdrop').classList.remove('show'); }
@@ -662,13 +687,13 @@ function nav(id, fromHash){
   /* Each page gets its own link (#v-users, #v-wallet, …) so the phone
      back button moves between pages instead of leaving the admin. */
   if(!fromHash && window.location.hash !== '#'+id) window.location.hash = id;
-  if(id==='v-sec'){ loadLogs(); loadStaff(); refreshWalletPinStatus(); }
-  if(id==='v-notif') loadAnns();
+  if(id==='v-sec'){ if(!_renderingAll) loadLogs(); loadStaff(); refreshWalletPinStatus(); }
+  if(id==='v-notif' && !_renderingAll) loadAnns();
   if(id==='v-wallet') renderWalletHistory();
   if(id==='v-funded') renderFundedWallets();
   if(id==='v-monthly') renderMonthlyAnalysis();
   if(id==='v-ref') renderReferrals();
-  if(id==='v-prov') loadOverview();
+  if(id==='v-prov' && !_renderingAll) loadOverview();
 }
 window.addEventListener('hashchange', ()=>{
   const id = window.location.hash.replace('#','');
@@ -836,7 +861,7 @@ function doAdminLogout(){
    is what keeps a refresh on the panel instead of dropping to sign-in.
    Returns true (session alive), false (definitively rejected), or null
    (unknown after retries — session may still be alive). */
-async function checkAdminSession(){
+async function checkAdminSession(keepUsers){
   /* Each attempt gets its own 12s timeout: a cold-start request can hang,
      and without a timeout one hung request would eat the whole budget. */
   const delays = [2000, 3000, 5000, 8000];
@@ -846,7 +871,13 @@ async function checkAdminSession(){
     try{
       const r = await fetch(ABASE + '/api/admin/users', {headers:{'X-Admin-Session':ASESS}, signal: ctrl.signal});
       clearTimeout(timer);
-      if(r.ok) return true;
+      if(r.ok){
+        /* On boot only, hand this /users body to the first panel load so
+           the list isn't fetched a second time seconds later. The lock
+           screen's Unlock doesn't keep it — a later reload must be fresh. */
+        if(keepUsers){ try{ const j = await r.json(); if(j && j.ok) _bootUsers = j; }catch(e){} }
+        return true;
+      }
       if(r.status===401 || r.status===403) return false;
     }catch(e){ clearTimeout(timer); }
     if(attempt < delays.length) await new Promise(res=>setTimeout(res, delays[attempt]));
@@ -863,10 +894,15 @@ async function unlockAdmin(){
   if(sub) sub.textContent = 'Server is waking up — tap Unlock again in a moment.';
 }
 async function renderAll(){
-  await Promise.allSettled([loadOverview(), loadUsers(), loadTxs(), loadConns(), loadBlPrices(), loadAnns(), loadLogs()]);
+  /* Main lists first (shared in-flight GETs mean each is fetched once).
+     The provider balance goes last and isn't awaited: our server has to
+     wait on the provider's server for it, so it must never sit ahead of
+     the panel's own data or hold the opening screen up. */
+  await Promise.allSettled([loadOverview(true), loadUsers(), loadTxs(), loadConns(), loadBlPrices(), loadAnns(), loadLogs()]);
   renderWalletHistory();
   const h = window.location.hash.replace('#','');
-  if(h && $(h) && h.startsWith('v-')) nav(h, true);
+  if(h && $(h) && h.startsWith('v-')){ _renderingAll = true; try{ nav(h, true); }finally{ _renderingAll = false; } }
+  loadProviderBalance();
 }
 /* ---------- overview + profit ---------- */
 function statCard(ic, n, l, s){
@@ -995,7 +1031,7 @@ function renderReferrals(){
     '<div class="rowline"><span><b>'+esc(u.name)+'</b> <span class="note">referred by '+esc(uname(u.referred_by))+' · '+fmtDate(u.created)+'</span></span><span>'+(u.email_verified?'✓ Verified':'◷ Unverified')+'</span></div>'
   ).join('') : '<span class="note">No referrals yet.</span>';
 }
-async function loadOverview(){
+async function loadOverview(skipBalance){
   try{
     const [u, t, s] = await Promise.all([
       aapi('/api/admin/users'), aapi('/api/admin/transactions'), aapi('/api/admin/settings')
@@ -1046,6 +1082,9 @@ async function loadOverview(){
     renderUsers(); renderTxs(); renderWalletHistory(); renderMonthlyAnalysis(); renderReferrals();
     updateWalletPinField();
   }catch(e){ $('stat-grid').innerHTML = '<div class="card">Could not load.</div>'; }
+  if(!skipBalance) await loadProviderBalance();
+}
+async function loadProviderBalance(){
   try{
     const b = await aapi('/api/admin/provider-balance');
     const pv = b.provider || (SETCACHE.find(x=>x.key==='PROVIDER')||{}).value || 'bilal';
@@ -1713,7 +1752,7 @@ async function downloadBackup(){
        looking like a logout. */
     $('a-login').style.display='none';
     $('a-restoring').classList.add('show');
-    const ok = await checkAdminSession();
+    const ok = await checkAdminSession(true);
     $('a-restoring').classList.remove('show');
     if(ok === true){
       try{ const m = await fetch(ABASE + '/api/staff/me', {headers:{'X-Admin-Session':ASESS}}).then(x=>x.json()); IS_STAFF = !!m.is_staff; }catch(e){}
