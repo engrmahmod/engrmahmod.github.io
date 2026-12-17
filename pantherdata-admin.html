@@ -348,7 +348,7 @@ footer b{color:var(--txt)}
     <p class="note" id="ap-staff-link" style="margin-top:14px"><a onclick="showKeyLogin()" style="cursor:pointer">Main admin sign-in →</a></p>
     <p class="note" id="ap-key-note" style="display:none; margin-top:14px">Admin sign-in needs your key plus a code emailed to the admin inbox. One key alone opens nothing. If this box is unticked, your session is kept only until you close this tab.</p>
     <p class="note" id="ap-back-link" style="display:none; margin-top:12px"><a onclick="showStaffLogin()" style="cursor:pointer">← Back to email sign-in</a></p>
-    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-12-17a</p>
+    <p class="note" style="margin-top:14px; font-size:.72rem">Admin v2026-12-17b</p>
   </div>
 </div>
 
@@ -700,24 +700,73 @@ window.addEventListener('hashchange', ()=>{
   const cur = document.querySelector('.view.on');
   if(id && $(id) && (!cur || cur.id !== id)) nav(id, true);
 });
+/* ---------- sign-in timeouts (2026-12-17) ----------
+   The server now answers as soon as the code is stored and emails it in
+   the background, but a cold database or a bad network can still make
+   sign-in slow. These fetches used to have no timeout at all, so the
+   button spun forever. 20s is generous for a wake-up; past that the
+   page moves on helpfully instead of spinning. A timeout does NOT mean
+   no code exists — the server may well have created and emailed it —
+   so a timed-out code request still shows the code box, and the note
+   says to check the inbox before burning another of the 3 requests a
+   minute the server allows. */
+let LOGIN_TIMEOUT_MS = 20000;
+async function _loginFetch(url, opts){
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), LOGIN_TIMEOUT_MS);
+  try{ return await fetch(url, Object.assign({}, opts, {signal: ctrl.signal})); }
+  catch(e){
+    if(e && e.name==='AbortError'){ const t = new Error('timeout'); t.isTimeout = true; throw t; }
+    throw new Error('Could not reach the server. Check your connection, then try again.');
+  } finally { clearTimeout(timer); }
+}
+function _loginNote(msg){ const e = $('ap-err'); e.style.color='var(--muted)'; e.textContent=msg; }
+function _loginReset(err){ err.style.color=''; err.textContent=''; }
+/* Honest wording for the code email. New backend: email_queued (it
+   answers before the email service does, so it can't claim delivery).
+   Old backend: email_sent true/false. Returns [text, isWarning]. */
+function _codeEmailNote(j){
+  if(j && j.email_queued) return ['Code on its way — check your inbox and spam folder. If nothing arrives in a minute, request a new one.', false];
+  if(j && j.email_sent) return ['', false];
+  return ['Code requested, but the email could not be sent. Check the admin inbox setting, then try again.', true];
+}
+function _showAdminCodeStep(base, key){
+  PEND_BASE=base; PEND_KEY=key;
+  $('ap-code-step').style.display='block'; $('ap-btn').style.display='none';
+  $('ap-code').value=''; $('ap-code').focus();
+}
+function _showStaffCodeStep(base, email){
+  PEND_STAFF_EMAIL = email; PEND_STAFF_BASE = base;
+  $('ap-staff-step').style.display='none'; $('ap-staff-link').style.display='none';
+  $('ap-staff-code-step').style.display='block';
+  $('ap-staff-code').value=''; $('ap-staff-code').focus();
+}
 async function doAdminLogin(){
   const base = $('ap-base').value.trim().replace(/\/+$/,'') || DEFAULT_BASE;
   const key = $('ap-pass').value.trim();
   const err = $('ap-err'), btn = $('ap-btn');
-  if(!key){ err.textContent='Enter your admin key.'; return; }
-  err.textContent=''; btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
+  if(!key){ _loginReset(err); err.textContent='Enter your admin key.'; return; }
+  _loginReset(err); btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
   try{
-    const r = await fetch(base + '/api/admin/request-code', {method:'POST', headers:{'Content-Type':'application/json', 'X-Admin-Key':key}});
+    const r = await _loginFetch(base + '/api/admin/request-code', {method:'POST', headers:{'Content-Type':'application/json', 'X-Admin-Key':key}});
     const j = await r.json().catch(()=>({}));
     if(r.status===403) throw new Error('Wrong admin key.');
     if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
-    PEND_BASE=base; PEND_KEY=key; FAILS = 0;
-    err.textContent = j.email_sent ? '' : 'Code requested, but the email could not be sent. Check the admin inbox setting, then try again.';
+    FAILS = 0;
     btn.disabled = false; btn.textContent='Sign In';
-    $('ap-code-step').style.display='block'; $('ap-btn').style.display='none';
-    $('ap-code').value=''; $('ap-code').focus();
+    _showAdminCodeStep(base, key);
+    const note = _codeEmailNote(j);
+    if(note[1]) err.textContent = note[0]; else if(note[0]) _loginNote(note[0]);
   }catch(e){
-    btn.disabled = false; btn.textContent='Sign In'; err.textContent=e.message; FAILS++;
+    btn.disabled = false; btn.textContent='Sign In';
+    if(e.isTimeout){
+      /* The code may already exist and be in his inbox — show the box
+         rather than an error that pushes a rate-limited re-request. */
+      _showAdminCodeStep(base, key);
+      _loginNote('The server is taking a while, but your code may already be on its way. Check your inbox and spam folder. If nothing arrives in a minute, go back and request a new one.');
+      return;
+    }
+    err.textContent=e.message; FAILS++;
     if(FAILS>=5){
       btn.disabled = true; err.textContent='Too many failed tries. Wait 30 seconds, then try again.';
       setTimeout(()=>{ btn.disabled=false; err.textContent=''; FAILS=0; }, 30000);
@@ -731,10 +780,10 @@ function backToAdminKey(){
 async function doAdminVerifyCode(){
   const code = $('ap-code').value.trim();
   const err = $('ap-err'), btn = $('ap-code-btn');
-  if(!/^\d{6}$/.test(code)){ err.textContent='Enter the 6-digit code from your email.'; return; }
-  err.textContent=''; btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
+  if(!/^\d{6}$/.test(code)){ _loginReset(err); err.textContent='Enter the 6-digit code from your email.'; return; }
+  _loginReset(err); btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
   try{
-    const r = await fetch(PEND_BASE + '/api/admin/verify-code', {method:'POST', headers:{'Content-Type':'application/json', 'X-Admin-Key':PEND_KEY}, body: JSON.stringify({code, remember: $('ap-remember').checked})});
+    const r = await _loginFetch(PEND_BASE + '/api/admin/verify-code', {method:'POST', headers:{'Content-Type':'application/json', 'X-Admin-Key':PEND_KEY}, body: JSON.stringify({code, remember: $('ap-remember').checked})});
     const j = await r.json().catch(()=>({}));
     if(r.status===403) throw new Error('Wrong admin key.');
     if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
@@ -744,12 +793,14 @@ async function doAdminVerifyCode(){
       if(REMEMBER){ localStorage.setItem('sv_admin', JSON.stringify({base:ABASE, session:ASESS})); sessionStorage.removeItem('sv_admin'); }
       else { sessionStorage.setItem('sv_admin', JSON.stringify({base:ABASE, session:ASESS})); localStorage.removeItem('sv_admin'); }
     }catch(e){}
-    err.textContent=''; btn.disabled = false;
+    err.textContent=''; btn.disabled = false; btn.textContent='Verify Code';
     $('ap-code-step').style.display='none'; $('ap-btn').style.display='block';
     $('a-login').style.display='none'; $('a-panel').style.display='block';
     renderAll();
   }catch(e){
-    btn.disabled = false; btn.textContent='Verify Code'; err.textContent=e.message;
+    btn.disabled = false; btn.textContent='Verify Code';
+    if(e.isTimeout) _loginNote('The server is taking a while. Wait a moment, then tap Verify Code once more. If it says the code is wrong, the first try may have gone through — go back and request a new code.');
+    else err.textContent=e.message;
   }
 }
 /* ---------- staff sign-in (email only, no key) ---------- */
@@ -769,18 +820,25 @@ async function doStaffLogin(){
   const base = $('ap-base').value.trim().replace(/\/+$/,'') || DEFAULT_BASE;
   const email = $('ap-staff-email').value.trim().toLowerCase();
   const err = $('ap-err'), btn = $('ap-staff-btn');
-  if(!email || !email.includes('@')){ err.textContent='Enter a valid staff email.'; return; }
-  err.textContent=''; btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
+  if(!email || !email.includes('@')){ _loginReset(err); err.textContent='Enter a valid staff email.'; return; }
+  _loginReset(err); btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
   try{
-    const r = await fetch(base + '/api/staff/request-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email})});
+    const r = await _loginFetch(base + '/api/staff/request-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email})});
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
-    PEND_STAFF_EMAIL = email; PEND_STAFF_BASE = base;
-    $('ap-staff-step').style.display='none'; $('ap-staff-link').style.display='none';
-    $('ap-staff-code-step').style.display='block';
-    $('ap-staff-code').value=''; $('ap-staff-code').focus();
-    err.textContent=''; btn.disabled = false; btn.textContent='Enter Admin';
-  }catch(e){ btn.disabled = false; btn.textContent='Enter Admin'; err.textContent=e.message; }
+    btn.disabled = false; btn.textContent='Enter Admin';
+    _showStaffCodeStep(base, email);
+    const note = _codeEmailNote(j);
+    if(note[1]) err.textContent = note[0]; else if(note[0]) _loginNote(note[0]);
+  }catch(e){
+    btn.disabled = false; btn.textContent='Enter Admin';
+    if(e.isTimeout){
+      _showStaffCodeStep(base, email);
+      _loginNote('The server is taking a while, but your code may already be on its way. Check your inbox and spam folder. If nothing arrives in a minute, tap Resend code.');
+      return;
+    }
+    err.textContent=e.message;
+  }
 }
 function backToStaffEmail(){
   PEND_STAFF_EMAIL=''; PEND_STAFF_BASE='';
@@ -791,21 +849,26 @@ function backToStaffEmail(){
 async function resendStaffCode(){
   if(!PEND_STAFF_EMAIL) return;
   const err = $('ap-err');
-  err.textContent='Sending a new code…';
+  _loginNote('Sending a new code…');
   try{
-    const r = await fetch(PEND_STAFF_BASE + '/api/staff/request-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email:PEND_STAFF_EMAIL})});
+    const r = await _loginFetch(PEND_STAFF_BASE + '/api/staff/request-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email:PEND_STAFF_EMAIL})});
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
-    err.textContent='New code sent to '+PEND_STAFF_EMAIL+'.';
-  }catch(e){ err.textContent=e.message; }
+    const note = _codeEmailNote(j);
+    if(note[1]){ _loginReset(err); err.textContent = note[0]; }
+    else _loginNote('New code on its way to '+PEND_STAFF_EMAIL+'. Check your inbox and spam folder.');
+  }catch(e){
+    if(e.isTimeout) _loginNote('The server is taking a while, but the new code may already be on its way. Check your inbox before resending again.');
+    else { _loginReset(err); err.textContent=e.message; }
+  }
 }
 async function doStaffVerifyCode(){
   const code = $('ap-staff-code').value.trim();
   const err = $('ap-err'), btn = $('ap-staff-code-btn');
-  if(!/^\d{6}$/.test(code)){ err.textContent='Enter the 6-digit code from your email.'; return; }
-  err.textContent=''; btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
+  if(!/^\d{6}$/.test(code)){ _loginReset(err); err.textContent='Enter the 6-digit code from your email.'; return; }
+  _loginReset(err); btn.disabled = true; btn.innerHTML='<span class="btn-spin"></span>';
   try{
-    const r = await fetch(PEND_STAFF_BASE + '/api/staff/verify-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email:PEND_STAFF_EMAIL, code})});
+    const r = await _loginFetch(PEND_STAFF_BASE + '/api/staff/verify-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email:PEND_STAFF_EMAIL, code})});
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error || ('Server error '+r.status));
     ABASE=PEND_STAFF_BASE; ASESS=j.staff_session; IS_STAFF=true;
@@ -814,12 +877,16 @@ async function doStaffVerifyCode(){
     /* Staff sessions last 12 hours on the server, so they are kept
        only until this tab closes. */
     try{ sessionStorage.setItem('sv_admin', JSON.stringify({base:ABASE, session:ASESS, staff:true})); localStorage.removeItem('sv_admin'); }catch(e){}
-    err.textContent=''; btn.disabled = false;
+    err.textContent=''; btn.disabled = false; btn.textContent='Verify Code';
     $('ap-staff-code-step').style.display='none';
     showStaffLogin();
     $('a-login').style.display='none'; $('a-panel').style.display='block';
     applyStaffNav(); renderAll();
-  }catch(e){ btn.disabled = false; btn.textContent='Verify Code'; err.textContent=e.message; }
+  }catch(e){
+    btn.disabled = false; btn.textContent='Verify Code';
+    if(e.isTimeout) _loginNote('The server is taking a while. Wait a moment, then tap Verify Code once more. If it says the code is wrong, the first try may have gone through — tap Resend code for a new one.');
+    else err.textContent=e.message;
+  }
 }
 function applyStaffNav(){
   const hide = IS_STAFF;
